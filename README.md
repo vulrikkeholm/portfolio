@@ -1,60 +1,103 @@
-# Launch night: CI kit
+# Portfolio CI/CD pipeline
 
-The starter for Workshop 3 of the guest lecture **CI/CD in the age of AI agents** (AAU CPH, October 2026).
+This repository contains Valdemar Ulrikkeholm's Vite and TypeScript portfolio. It uses GitHub Actions for continuous
+integration (CI) and Vercel for continuous deployment (CD).
 
-The same ticket shop as in Session 1, now with tests, scripts and ready-made CI steps, and a few problems planted in
-it for those steps to find.
+## Pipeline overview
 
-## Set up (5 min)
-
-You did this in Session 1, so it goes fast:
-
-1. Click **Use this template** > **Create a new repository**. Make it public, under your own account.
-2. In Vercel: **Add New > Project**, import the new repository, **Deploy**.
-3. Put your name in `src/content.ts` and commit to `main`. It deploys.
-
-Want to run the checks locally (optional):
-
-```sh
-npm install
-npm run lint
-npm test
+```mermaid
+flowchart LR
+    A[Push or pull request] --> B[GitHub Actions]
+    B --> C[Lint and format]
+    B --> D[Dependency audit]
+    C --> E{Required checks pass?}
+    D --> E
+    E -->|Pull request| F[Optional preview deployment]
+    F --> G[Review and merge]
+    E -->|Push to main| G
+    G --> H[Vercel production deployment]
 ```
 
-## Workshop 3: add at least one CI step (30 min)
+### 1. Source trigger
 
-Pick a step from [`docs/ci-steps.md`](docs/ci-steps.md), the same list as on the slide.
+The pipeline starts when a commit is pushed to `main` or a pull request is opened or updated.
 
-1. Make a branch, copy a recipe from `recipes/` into `.github/workflows/`, and push.
-2. Open a pull request. Watch the **Checks** tab. Vercel also deploys a preview of your branch.
-3. Red? Good: this repo has problems planted in it. Fix the problem (not the step) and push again until it's green.
-4. Make it a gate: protect `main` so the check has to pass before you can merge (see the bottom of `docs/ci-steps.md`).
-5. Merge. CI let it in, CD put it live.
+Active workflows live in [`.github/workflows`](.github/workflows):
 
-Add as many steps as you like. One deterministic and one probabilistic is a good half hour.
+| Workflow | Trigger | Checks |
+| --- | --- | --- |
+| [`Lint and format`](.github/workflows/01-lint.yml) | Pull requests and pushes to `main` | ESLint and Prettier |
+| [`Dependency audit`](.github/workflows/06-audit.yml) | Pull requests and pushes to `main` | Production dependencies with high or critical vulnerabilities |
 
-## Show and tell
+Both workflows use Ubuntu, the Node.js version from [`.nvmrc`](.nvmrc), `npm ci`, and an isolated GitHub Actions runner.
 
-Post your repository and a link to a pull request that went from red to green in the
-[Show and tell issue](https://github.com/emilhorlyck/aau-cicd-workshop-3/issues/1).
+### 2. Continuous integration
 
-## What's in here
+Each active check installs the locked dependencies and runs independently. A failed check produces a red status in the
+pull request and prevents a merge if the branch ruleset requires that check.
 
-| Path                             | What it is                                                                                    |
-| -------------------------------- | --------------------------------------------------------------------------------------------- |
-| `src/`                           | The site: `content.ts` (your text), `main.ts`, `lib/price.ts` (the price logic) and its tests |
-| `tests/e2e/`                     | Playwright tests of the page                                                                  |
-| `tests/a11y/`                    | An axe-core accessibility scan of the page                                                    |
-| `recipes/`                       | Ready-made CI steps. Not active until you copy one into `.github/workflows/`                  |
-| `recipes/probabilistic/prompts/` | The prompts the AI steps use                                                                  |
-| `docs/spec.md`                   | What the site should do, used by the spec check                                               |
-| `scripts/`                       | The bundle budget check and the script the AI steps use to ask a model                        |
+Additional workflow recipes are available in [`recipes/deterministic`](recipes/deterministic) and
+[`recipes/probabilistic`](recipes/probabilistic). They are intentionally inactive until copied into
+`.github/workflows/`. Available checks include type checking, unit tests, builds, preview E2E tests, secret scanning,
+bundle budgets, accessibility tests, AI code review, spec checking, and security review.
 
-| Script                                                        | What it does                                                  |
-| ------------------------------------------------------------- | ------------------------------------------------------------- |
-| `npm run dev`                                                 | Run the site on your machine                                  |
-| `npm run build`                                               | Build it like Vercel does                                     |
-| `npm run lint` · `npm run format:check` · `npm run typecheck` | Static checks                                                 |
-| `npm test`                                                    | Unit tests                                                    |
-| `npm run test:e2e` · `npm run a11y`                           | Browser tests (first time: `npx playwright install chromium`) |
-| `npm run size` · `npm run audit`                              | Bundle budget and dependency audit                            |
+### 3. Preview and production deployment
+
+Vercel deploys pull request branches to preview environments and `main` to production. A preview is useful for manual
+review and for the E2E-on-preview recipe, which runs Playwright after Vercel reports a successful deployment.
+
+The repository configuration in [`vercel.json`](vercel.json) rewrites `/projects/:path*` routes back to the SPA entry
+point so client-side project routes work after deployment.
+
+### 4. Merge gate
+
+A passing CI result does not block a merge unless branch protection is configured. In the GitHub repository, create a
+ruleset for `main` that requires a pull request and the desired status checks before merge.
+
+## Enabling another check
+
+1. Choose a recipe in [`docs/ci-steps.md`](docs/ci-steps.md).
+2. Copy the recipe into `.github/workflows/`.
+3. Commit it to a branch and open a pull request.
+4. Use the pull request **Checks** tab to inspect the result.
+5. Fix the application problem or configuration issue, then push again.
+6. Add the workflow's status name to the `main` ruleset if it should be mandatory.
+
+Probabilistic recipes may require `ANTHROPIC_API_KEY` or `AI_API_KEY`, plus `AI_BASE_URL` and `MODEL` variables.
+Their model prompts are under [`recipes/probabilistic/prompts`](recipes/probabilistic/prompts).
+
+## Run the pipeline locally
+
+```sh
+npm ci
+npm run lint
+npm run format:check
+npm run typecheck
+npm test
+npm run build
+npm run audit
+```
+
+Optional browser and performance checks:
+
+```sh
+npx playwright install chromium
+npm run test:e2e
+npm run a11y
+npm run size
+```
+
+Start the local development server with `npm run dev`.
+
+## Repository map
+
+| Path | Purpose |
+| --- | --- |
+| `src/` | Portfolio content, application code, and unit tests |
+| `tests/e2e/` | Playwright end-to-end tests |
+| `tests/a11y/` | Axe accessibility tests |
+| `docs/spec.md` | Portfolio behavior used by spec checks |
+| `docs/ci-steps.md` | Catalog of available CI checks |
+| `recipes/deterministic/` | Repeatable GitHub Actions workflow recipes |
+| `recipes/probabilistic/` | AI-assisted review workflow recipes |
+| `scripts/` | Bundle budget and model request helpers |
